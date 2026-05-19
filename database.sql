@@ -6,9 +6,3 @@ CREATE TABLE todos (
 );
 
 
--- CREATE TABLE todos (
---     id INT IDENTITY(1,1) PRIMARY KEY,
---     title NVARCHAR(255) NOT NULL,
---     status NVARCHAR(50) DEFAULT 'pending',
---     created_at DATETIME DEFAULT GETDATE()
--- );

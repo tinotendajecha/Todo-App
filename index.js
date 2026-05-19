@@ -1,124 +1,138 @@
 const express = require('express');
+const { pool } = require('./database');
+const path = require('path');
 
 const app = express();
 
-app.use(express.json());
+app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-// Temporary in-memory storage for tasks
-const tasks = []
+    if (req.method === 'OPTIONS') {
+        return res.sendStatus(204);
+    }
+
+    next();
+});
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'views')));
+
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'views', 'todo-page.html'));
+});
 
 // Define a POST route to create a new task
-app.post('/task', (req, res) => {
-    // Capture data frrom frontend
-    const { title, status } = req.body;
+app.post('/task', async (req, res) => {
+    try {
+        const { title, status } = req.body;
 
-    // Create a new task object
-    const newTask = {
-        id: tasks.length + 1,
-        title,
-        status: status || 'pending',
-        created_at: new Date()
+        const result = await pool.query(
+            'INSERT INTO todos (title, status) VALUES ($1, $2) RETURNING *',
+            [title, status || 'pending']
+        );
+
+        res.status(201).json({
+            status: 'success',
+            message: 'Task created successfully',
+            data: result.rows[0]
+        });
+
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Database error' });
     }
-
-    // Store the new task in the in-memory array
-    tasks.push(newTask)
-
-    console.log(tasks)
-
-    // Send a response back to the frontend
-    res.json({
-        status: 'success',
-        statusCode: 201,
-        message: 'Task created successfully',
-        data: newTask
-    })
-})
+});
 
 // Define a get Request for getting all tasks
-app.get('/get-all-tasks', (req, res) => {
-    res.json({
-        status: 'success',
-        statusCode: 200,
-        message: 'Tasks retrieved successfully!',
-        data: tasks
-    })
-})
+app.get('/get-all-tasks', async (req, res) => {
+    try {
+        const result = await pool.query('SELECT * FROM todos ORDER BY id ASC');
+        
+        res.json({
+            status: 'success',
+            statusCode: 200,
+            message: 'Tasks retrieved successfully!',
+            data: result.rows
+        });
+
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Database error' });
+    }
+});
 
 // define a put request for updating a task by id
-app.put('/update-task-by-id/:id', (req, res) => {
-    // Access the task id from the URL parameters
-    const taskId = parseInt(req.params.id);
+app.put('/update-task-by-id/:id', async (req, res) => {
+    try {
+        // Access the task id from the URL parameters
+        const taskId = parseInt(req.params.id);
 
-    // Find the task in the in-memory array
-    const taskIndex = tasks.findIndex(task => task.id === taskId);
+        // Update the data in the database
+        const result = await pool.query(
+            'UPDATE todos SET title = $1, status = $2 WHERE id = $3 RETURNING *',
+            [req.body.title, req.body.status, taskId]
+        );
 
-    console.log(taskIndex)
-
-    // If task is not found, return a 404 error
-    if (taskIndex === -1) {
-        return res.status(404).json({
-            status: 'error',
-            statusCode: 404,
-            message: 'Task not found'
-        })
-    }
-
-    // Capture the updated data from the request body
-    if (taskIndex !== -1) {
-        const {title, status} = req.body;
-
-        // Update the task with the new data
-        tasks[taskIndex] = {
-            ...tasks[taskIndex],
-            title: title || tasks[taskIndex].title,
-            status: status || tasks[taskIndex].status
+        // If task is not found, return a 404 error
+        if (result.rowCount === 0) {
+            return res.status(404).json({
+                status: 'error',
+                statusCode: 404,
+                message: 'Task not found'
+            })
         }
+
+        // Capture the updated data from the request body
+        res.json({
+            status: 'success',
+            message: 'Task updated successfully',
+            data: result.rows[0]
+        });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Database error' });
+    }
+})
+
+// Define a delete request for deleting a task by id
+app.delete('/delete-task-by-id/:id', async (req, res) => {
+    try {
+        // Access the task id from the URL parameters
+        const taskId = parseInt(req.params.id);
+
+        const result = await pool.query('DELETE FROM todos WHERE id = $1 RETURNING *', [taskId]);
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({
+                status: 'error',
+                statusCode: 404,
+                message: 'Task not found'
+            });
+        }
+
+        const deletedTask = result.rows;
 
         // Send a response back to the frontend
         res.json({
             status: 'success',
             statusCode: 200,
-            message: 'Task updated successfully!',
-            data: tasks[taskIndex]
+            message: 'Task deleted successfully!',
+            data: deletedTask[0]
         })
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Database error' });
     }
 })
 
-// Define a delete request for deleting a task by id
-app.delete('/delete-task-by-id/:id', (req, res) => {
-    // Access the task id from the URL parameters
-    const taskId = parseInt(req.params.id);
-
-    // Find the task in the in-memory array
-    const taskIndex = tasks.findIndex(task => task.id === taskId);
-
-    // If task is not found, return a 404 error
-    if (taskIndex === -1) {
-        return res.status(404).json({
-            status: 'error',
-            statusCode: 404,
-            message: 'Task not found'
-        })
-    }
-
-    // Remove the task from the in-memory array
-    const deletedTask = tasks.splice(taskIndex, 1);
-
-    // Send a response back to the frontend
-    res.json({
-        status: 'success',
-        statusCode: 200,
-        message: 'Task deleted successfully!',
-        data: deletedTask[0]
-    })
-})
 
 
+const PORT = process.env.PORT || 3000;
 
-
-
-app.listen(3000, () => {
-    console.log('Server is running on port 3000');
+app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
 })
 
 
